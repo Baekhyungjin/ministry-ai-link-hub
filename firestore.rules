@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function admin() {
+      return request.auth != null && request.auth.token.email == 'backhung65@gmail.com'
+        && request.auth.token.email_verified == true && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function text(v, n) { return v is string && v.size() <= n; }
+    function web(v) { return text(v, 1500) && v.matches('https?://[^\\s]+'); }
+    function category(v) { return v in ['성경·설교','교회·심방','교육·자료','콘텐츠·디자인','업무·문서','음악·예배','연구소·커뮤니티','개발·오픈소스','출간','비영리 혜택']; }
+    function rateOK(kind, id) {
+      return request.auth != null
+        && (!exists(/databases/$(database)/documents/rates/$(request.auth.uid))
+          || request.time > get(/databases/$(database)/documents/rates/$(request.auth.uid)).data.lastAt + duration.value(60, 's'))
+        && getAfter(/databases/$(database)/documents/rates/$(request.auth.uid)).data.lastAt == request.time
+        && getAfter(/databases/$(database)/documents/rates/$(request.auth.uid)).data.targetCollection == kind
+        && getAfter(/databases/$(database)/documents/rates/$(request.auth.uid)).data.targetId == id;
+    }
+    match /links/{id} {
+      allow read: if true;
+      allow create, update: if admin() && request.resource.data.id == id
+        && text(request.resource.data.title,100) && request.resource.data.title.size() > 0
+        && web(request.resource.data.url) && text(request.resource.data.description,500)
+        && category(request.resource.data.category) && request.resource.data.archived is bool;
+      allow delete: if false;
+    }
+    match /submissions/{id} {
+      allow read: if admin();
+      allow create: if rateOK('submissions', id)
+        && request.resource.data.keys().hasOnly(['title','url','description','category','claimedOwner','attributionUrl','consent','status','submitterUid','createdAt'])
+        && request.resource.data.keys().hasAll(['title','url','description','category','claimedOwner','attributionUrl','consent','status','submitterUid','createdAt'])
+        && text(request.resource.data.title,100) && request.resource.data.title.size() > 0
+        && web(request.resource.data.url) && text(request.resource.data.description,500)
+        && category(request.resource.data.category) && text(request.resource.data.claimedOwner,100)
+        && (request.resource.data.attributionUrl == '' || web(request.resource.data.attributionUrl))
+        && request.resource.data.consent == true && request.resource.data.status == 'pending'
+        && request.resource.data.submitterUid == request.auth.uid && request.resource.data.createdAt == request.time;
+      allow update: if admin();
+      allow delete: if false;
+    }
+    match /reports/{id} {
+      allow read: if admin();
+      allow create: if rateOK('reports', id)
+        && request.resource.data.keys().hasOnly(['linkId','kind','message','submitterUid','createdAt','status'])
+        && request.resource.data.keys().hasAll(['linkId','kind','message','submitterUid','createdAt','status'])
+        && text(request.resource.data.linkId,100)
+        && request.resource.data.kind in ['오류','제작자 정정','부적절한 링크','기타']
+        && text(request.resource.data.message,1000) && request.resource.data.message.size() > 0
+        && request.resource.data.submitterUid == request.auth.uid
+        && request.resource.data.createdAt == request.time && request.resource.data.status == 'open';
+      allow update: if admin();
+      allow delete: if false;
+    }
+    match /rates/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['lastAt','targetCollection','targetId']) && request.resource.data.lastAt == request.time
+        && request.resource.data.targetCollection in ['submissions','reports'] && text(request.resource.data.targetId,100)
+        && (!exists(/databases/$(database)/documents/rates/$(uid)) || request.time > resource.data.lastAt + duration.value(60, 's'));
+      allow delete: if false;
+    }
+    match /audit/{id} {
+      allow read, create: if admin();
+      allow update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
