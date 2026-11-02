@@ -31,3 +31,18 @@ async function fallback(){const version=++loadVersion;warning();let cached;try{c
 try{const cached=JSON.parse(localStorage.getItem(CACHE)||'null');if(Array.isArray(cached)&&cached.length)setLinks(cached);}catch{}
 (async()=>{try{backend=await import('./backend.js');backend.subscribeLinks((data,meta)=>{live=meta?.source==='live';loadVersion++;setLinks(data);$('#connection-status').classList.toggle('is-warning',!live);$('#connection-status').textContent=live?'공개 승인 목록 · 실시간 연결됨':'기본 목록 · 연결 중. 실시간 연결 확인 후 제안·제보를 접수할 수 있습니다.';try{localStorage.setItem(CACHE,JSON.stringify(links));}catch{}},()=>{live=false;fallback();});}catch{live=false;await fallback();}})();
 window.addEventListener('storage',e=>{if(e.key===FAVS){try{const data=JSON.parse(e.newValue||'[]');favoriteIds=new Set(Array.isArray(data)?data:[]);render();}catch{}}});
+
+// Keep the fixed action only when no larger submission button is in view.
+const floatingAddAction = document.querySelector('.floating-add');
+if (floatingAddAction && 'IntersectionObserver' in window) {
+  const visibleAddActions = new Set();
+  floatingAddAction.hidden = true;
+  const addActionObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visibleAddActions.add(entry.target);
+      else visibleAddActions.delete(entry.target);
+    }
+    floatingAddAction.hidden = visibleAddActions.size > 0;
+  }, { threshold: 0 });
+  document.querySelectorAll('.add-link-button').forEach(button => addActionObserver.observe(button));
+}
